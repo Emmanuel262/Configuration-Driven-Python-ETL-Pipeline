@@ -1,0 +1,60 @@
+name: CI
+
+on:
+  pull_request:
+    paths: &code_paths
+      - "etl_pipeline/**"
+      - "!etl_pipeline/examples/sample_config.yml"
+      - "scripts/**"
+      - "tests/**"
+      - "main.py"
+      - "mypy.ini"
+      - "pyproject.toml"
+      - "pytest.ini"
+      - "requirements*.txt"
+      - ".github/workflows/ci.yml"
+      - ".github/workflows/cd.yml"
+  push:
+    branches: [main, master, version3]
+    paths: *code_paths
+
+permissions:
+  contents: read
+
+concurrency:
+  group: etl-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+            pyproject.toml
+      - name: Install dependencies
+        run: python -m pip install -r requirements-dev.txt
+      - name: Lint
+        run: python -m ruff check etl_pipeline scripts tests main.py
+      - name: Format check
+        run: python -m ruff format --check etl_pipeline/modeling.py scripts/build_medallion_models.py tests/test_modeling.py
+      - name: Type check
+        run: python -m mypy etl_pipeline scripts main.py tests/test_modeling.py --ignore-missing-imports
+      - name: Unit and integration tests
+        run: python -m pytest --cov=etl_pipeline --cov-report=term-missing --cov-fail-under=85
+      - name: Build package
+        run: python -m build
+      - name: Security scan
+        run: python -m bandit -q -r etl_pipeline/modeling.py scripts/build_medallion_models.py main.py
+      - name: Dependency audit
+        run: python -m pip_audit -r requirements.txt
