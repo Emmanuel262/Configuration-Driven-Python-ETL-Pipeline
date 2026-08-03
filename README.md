@@ -1,5 +1,12 @@
 # Configuration-Driven Python ETL Pipeline: Version 3
 
+[![CI / Tests](https://github.com/Emmanuel262/Configuration-Driven-Python-ETL-Pipeline/actions/workflows/ci.yml/badge.svg)](https://github.com/Emmanuel262/Configuration-Driven-Python-ETL-Pipeline/actions/workflows/ci.yml)
+[![Data Pipeline](https://github.com/Emmanuel262/Configuration-Driven-Python-ETL-Pipeline/actions/workflows/data-pipeline.yml/badge.svg)](https://github.com/Emmanuel262/Configuration-Driven-Python-ETL-Pipeline/actions/workflows/data-pipeline.yml)
+[![CD / Release](https://github.com/Emmanuel262/Configuration-Driven-Python-ETL-Pipeline/actions/workflows/cd.yml/badge.svg)](https://github.com/Emmanuel262/Configuration-Driven-Python-ETL-Pipeline/actions/workflows/cd.yml)
+
+These badges report the latest GitHub Actions result. Select a badge to inspect
+the current or most recent workflow run and its logs.
+
 Version 3 evolves the project into a configuration-first, test-backed ETL framework
 with stronger data contracts, quarantine handling, and a starter medallion modeling
 layer (silver-to-gold).
@@ -26,15 +33,15 @@ Compared to the Version 2 direction, Version 3 emphasizes:
 
 ```mermaid
 flowchart LR
-    A[Raw CSV / JSON / Parquet / API] --> B[Extract]
-    C[DatasetSpec in YAML] -.-> B
-    B --> D[Transform]
+    A["Raw CSV, JSON, Parquet, or API"] --> B["Extract"]
+    C["DatasetSpec in YAML"] -.-> B
+    B --> D["Transform"]
     C -.-> D
-    D --> Q[Quarantine bad rows]
-    D --> E[Schema contract + Validation]
-    E --> F[Load clean data to staging]
-    F --> G[Gold model builder]
-    G --> H[dim_customer / dim_product / fact_order_item]
+    D --> Q["Quarantine bad rows"]
+    D --> E["Schema contract and validation"]
+    E --> F["Load clean data to staging"]
+    F --> G["Build gold models"]
+    G --> H["dim_customer, dim_product, fact_order_item"]
 ```
 
 ## Repository structure
