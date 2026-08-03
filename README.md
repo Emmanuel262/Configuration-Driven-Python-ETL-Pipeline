@@ -1,154 +1,220 @@
-# Configuration-Driven Python ETL Pipeline: Version 2
+# Configuration-Driven Python ETL Pipeline: Version 3
 
-A fault-tolerant, multi-source batch pipeline that turns local commerce CSV and
-JSON files into validated dimensions, an order-item fact table, monthly
-analytics, quarantined records, and run-level quality reports.
+Version 3 evolves the project into a configuration-first, test-backed ETL framework
+with stronger data contracts, quarantine handling, and a starter medallion modeling
+layer (silver-to-gold).
 
-This repository is the second iteration of my first data engineering project.
-The main goal was not simply to add more transformations, but to redesign the
-notebook prototype into a project that is easier to run, test, observe, and
-extend.
+It is designed to help you:
+- run repeatable multi-dataset ETL from YAML config,
+- isolate bad records without stopping the entire batch,
+- enforce schema/quality expectations,
+- generate analytics-ready tables,
+- and prepare the project for CI/CD-driven delivery.
 
-## What changed from version 1
+## What Version 3 adds
 
-| Design area | Version 1 | Version 2 |
+Compared to the Version 2 direction, Version 3 emphasizes:
+
+| Area | Version 2 focus | Version 3 focus |
 |---|---|---|
-| Data model | Three independent sources | Seven normalized commerce sources plus fact and summary outputs |
-| Configuration | Nested transformation dictionaries | Typed, immutable `DatasetSpec` dataclasses |
-| Invalid records | A quality error stops the pipeline | Invalid rows are quarantined; valid rows continue |
-| Failure isolation | One failure stops the batch | Each dataset is isolated and the remaining sources continue |
-| Data quality | Schema, null, uniqueness, and non-negative checks | Adds allowed values, ranges, rejection reasons, and foreign-key checks |
-| Observability | In-memory run result and logs | Metrics CSV, quality CSV/JSON, and a JSON run summary |
-| Analytics | Clean source-shaped tables | Enriched `fact_order_items` and monthly commerce summary |
-| Development flow | Script and unit tests | Modular package, CLI, focused unit/integration tests, and retained notebook lineage |
+| Pipeline control | Configurable ETL with validation and quarantine | Adds schema-contract enforcement in runner |
+| Modeling | Source-level and metric transformations | Adds explicit gold model builder (`dim_customer`, `dim_product`, `fact_order_item`) |
+| Delivery | Test-oriented local execution | Adds CI/CD workflow templates for lint/type/test/build/security/smoke |
+| Packaging | Script-first project execution | Adds `pyproject.toml` package build support |
 
-The central simplification is `DatasetSpec`: one contract declares a dataset's
-file, business key, required fields, data types, normalization rules, and
-quality constraints. This removes long, repeated transformer lists while
-keeping the behavior visible to a beginner reading the project.
-
-## Architecture
+## Architecture overview
 
 ```mermaid
 flowchart LR
-    A[Raw CSV / JSON] --> B[Extract]
-    C[DatasetSpec config] -.-> B
-    B --> D[Clean and cast]
+    A[Raw CSV / JSON / Parquet / API] --> B[Extract]
+    C[DatasetSpec in YAML] -.-> B
+    B --> D[Transform]
     C -.-> D
-    D --> E{Validation gates}
-    E -->|invalid| Q[(Quarantine + reason)]
-    E -->|valid| F[(Clean dimensions)]
-    F --> G[Foreign-key checks]
-    G --> H[Fact and monthly transforms]
-    H --> I[(Clean analytics)]
-    E -.-> R[(Quality and run reports)]
-    G -.-> R
+    D --> Q[Quarantine bad rows]
+    D --> E[Schema contract + Validation]
+    E --> F[Load clean data to staging]
+    F --> G[Gold model builder]
+    G --> H[dim_customer / dim_product / fact_order_item]
 ```
-
-See [docs/architecture.md](docs/architecture.md) for component responsibilities
-and failure behavior.
 
 ## Repository structure
 
 ```text
 .
-|-- config/
-|   `-- datasets.py            # Typed source and quality contracts
-|-- data/                      # Local raw inputs (large files ignored by Git)
-|   |-- clean/                 # Generated dimensions, facts, and summaries
-|   |-- quarantine/            # Rejected rows with rejection reasons
-|   `-- reports/               # Metrics, quality results, and run summary
-|-- docs/
-|   `-- architecture.md
-|-- notebooks/
-|   |-- pipeline_v2.ipynb          # Original version-2 prototype and learning record
-|-- pipeline/
-|   |-- enrichments.py
+|-- .github/
+|   `-- workflows/
+|       |-- ci.yml
+|       |-- data-pipeline.yml
+|       `-- cd.yml
+|-- data/                          # Sample raw inputs
+|-- etl_pipeline/
+|   |-- base.py
+|   |-- config.py
 |   |-- extractors.py
-|   |-- loaders.py
-|   |-- orchestrator.py
 |   |-- transformers.py
-|   `-- validators.py
+|   |-- validators.py
+|   |-- quarantine.py
+|   |-- loaders.py
+|   |-- modeling.py               # Version 3 schema + gold model helpers
+|   |-- orchestrator.py
+|   `-- examples/
+|       `-- sample_config.yml
+|-- output/
+|   |-- staging/                  # Clean/staged outputs
+|   `-- gold/                     # Version 3 model outputs
+|-- scripts/
+|   `-- build_medallion_models.py
 |-- tests/
-|-- main.py                    # CLI entry point
-|-- PR_DESCRIPTION.txt
-`-- requirements.txt
+|-- main.py
+|-- requirements.txt
+`-- pyproject.toml
 ```
+
+## Supported ETL features
+
+### Extraction
+- CSV, JSON, Parquet, in-memory, and REST API sources
+- API auth modes: basic, bearer, API key
+- API pagination: none, page, cursor, offset
+
+### Transformation
+- dynamic column standardization
+- type casting, date parsing, string cleaning
+- null and duplicate handling
+- filtering (query/date range/exclusion)
+- business aggregators (customer/product/region/payment/shipping/time series)
+- quarantine-aware rules
+
+### Industrial data transformation coverage
+
+The pipeline supports the following industrial transformation types:
+
+1. **Bucketing/Binning** via `bucketing_binning`
+2. **Normalization/Standardization** via `numeric_scaler` (`minmax`, `zscore`)
+3. **Aggregation** via domain aggregators (`customer_aggregator`, `product_aggregator`, `regional_aggregator`, `time_series_aggregator`)
+4. **Joins and Merges** via `dataframe_join`
+5. **Pivoting/Unpivoting** via `pivot` and `unpivot`
+6. **Deduplication** via `duplicate_remover`
+7. **Filtering** via `query_filter`, `date_range_filter`, and `row_exclusion_filter`
+8. **Data Type Casting** via `type_caster`
+9. **Window Functions** via `window_functions` (rank, cumulative sums, moving averages)
+10. **Conditional Transformation** via `conditional_transformation`
+11. **Data Masking/Obfuscation** via `data_masking` (`partial`, `full`, `hash`)
+12. **Schema Evolution** via `schema_evolution` (rename/add/drop/select)
+
+Reference configuration snippets are included in
+`etl_pipeline/examples/sample_config.yml` under the commented
+**Industrial transformation examples** block.
+
+### Validation and contracts
+- not-null, uniqueness, allowed-values, range, non-negative, date-order checks
+- schema contract enforcement from `DatasetSpec.schema` in pipeline execution
+
+### Loading
+- CSV, custom CSV, Parquet, JSON, SQLite, and multi-format persistence
 
 ## Quick start
 
-Requires Python 3.10 or newer.
+Requires Python 3.10+.
 
 ```bash
 python -m venv .venv
+```
 
-# Windows PowerShell
+Windows PowerShell:
+```bash
 .venv\Scripts\Activate.ps1
+```
 
-# macOS/Linux
+macOS/Linux:
+```bash
 source .venv/bin/activate
+```
 
+Install dependencies:
+```bash
 python -m pip install -r requirements.txt
-python main.py
 ```
 
-Use different storage locations without editing code:
+`requirements.txt` contains only runtime dependencies. Contributors can install
+the test, quality, and build tools with:
 
 ```bash
-python main.py --input-dir path/to/raw --output-dir path/to/data_lake
+python -m pip install -r requirements-dev.txt
 ```
 
-## Outputs
+Run the ETL batch from sample config:
+```bash
+python main.py --config etl_pipeline/examples/sample_config.yml --output-dir output
+```
 
-Successful runs create clean source tables plus:
+Dry run (skip loaders):
+```bash
+python main.py --config etl_pipeline/examples/sample_config.yml --output-dir output --dry-run
+```
 
-- `data/clean/fact_order_items.csv`: analytics-ready line-item grain with revenue, cost, profit, customer, payment, shipping, and location attributes.
-- `data/clean/monthly_commerce_summary.csv`: monthly category performance.
-- `data/quarantine/*_rejected.csv`: bad records retained with an exact rejection reason.
-- `data/reports/pipeline_metrics.csv`: source, clean, rejected, duplicate, status, and timing metrics.
-- `data/reports/data_quality_report.json`: machine-readable result for every quality gate.
-- `data/reports/run_summary.json`: compact batch-level totals.
+Run a single dataset:
+```bash
+python main.py --config etl_pipeline/examples/sample_config.yml --dataset raw_orders
+```
 
-The large source datasets are deliberately ignored by Git. This avoids
-publishing potentially sensitive or oversized data; tests generate small,
-synthetic fixtures at runtime.
+## Gold model generation (Version 3)
 
-## Quality strategy
-
-The pipeline separates two kinds of failure:
-
-1. **Record defects** are recoverable. Null required values after casting,
-   negative measures, out-of-range values, and duplicate keys go to quarantine.
-2. **Dataset defects** are structural. Missing files, missing columns, or a
-   completely empty clean result mark that dataset failed while other datasets
-   continue.
-
-Foreign-key failures are reported as warnings because they reveal upstream
-master-data problems without hiding otherwise useful clean records.
-Unexpected categorical values are warnings for the same reason: they may signal
-business vocabulary drift and need review, but do not automatically prove that
-the record is unusable.
-
-## Tests
+After staging outputs exist, generate gold tables:
 
 ```bash
-python -m unittest discover -s tests -v
+python scripts/build_medallion_models.py
 ```
 
-The tests cover column normalization, numeric coercion, quarantine reasons,
-duplicate handling, clean loading, report creation, and fault-tolerant analytics
-skipping.
+This creates:
+- `output/gold/dim_customer.csv` and `.parquet`
+- `output/gold/dim_product.csv` and `.parquet`
+- `output/gold/fact_order_item.csv` and `.parquet`
 
-## Add a dataset
+## Testing
 
-Add one `DatasetSpec` to `config/datasets.py`, place the matching file in the
-input directory, and run `python main.py`. A new source format needs a new
-extractor adapter; an existing CSV or JSON source needs configuration only.
+Run the full test suite:
 
-## Portfolio learning
+```bash
+python -m pytest -q --basetemp=tmp/pytest-tmp
+```
 
-Version 1 established separation of ETL responsibilities. Version 2 builds on
-that foundation with contracts, normalized inputs, dependency-aware analytics,
-fault tolerance, quarantine storage, and operational evidence. The notebook is
-kept intentionally as provenance, while `main.py` and the package are the
-production-style execution path.
+The optional PDF documentation tools are isolated in `requirements-docs.txt` so
+they are not installed by routine ETL or CI jobs.
+
+## CI/CD workflows
+
+Included workflow templates:
+- [ci.yml](./.github/workflows/ci.yml): code-focused lint, format, type-check, tests, build, and security checks
+- [cd.yml](./.github/workflows/cd.yml): release ETL + package build, triggered by `v*` tags or manually
+- [data-pipeline.yml](./.github/workflows/data-pipeline.yml): data-only push workflow for ingestion, transformation, and gold delivery
+
+These are intended for branch-based review and later merge to `main`.
+
+### Automatic push behavior
+
+On push to `main`, `master`, or `version3`:
+- **Data Pipeline workflow** runs when `data/**` or ETL sample config changes and:
+  1. installs dependencies,
+  2. runs `python main.py --config etl_pipeline/examples/sample_config.yml --output-dir output`,
+  3. builds gold outputs via `python scripts/build_medallion_models.py`,
+  4. uploads staging/gold/metrics artifacts for 14 days.
+
+- **CI workflow** runs only when code, tests, build metadata, dependencies, or
+  CI/CD workflow definitions change. A data-only push therefore does not run the
+  duplicate test/build pipeline.
+
+The **CD workflow** is reserved for `v*` release tags and manual dispatch. It
+runs the full ETL, builds gold outputs and the Python package, and retains the
+release artifacts for 14 days.
+
+Important: a newly uploaded raw file is transformed automatically only if it is
+already referenced by the configured dataset paths in
+`etl_pipeline/examples/sample_config.yml` (or after you update that config).
+
+## Version 3 intent
+
+This branch/workspace is treated as Version 3:
+- preserve Version 2 strengths (configuration, quarantine, resilience),
+- improve data modeling direction,
+- and formalize CI/CD readiness for controlled promotion to main.

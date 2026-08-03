@@ -1,0 +1,50 @@
+name: Data Pipeline
+
+on:
+  push:
+    branches: [main, master, version3]
+    paths:
+      - "data/**"
+      - "etl_pipeline/examples/sample_config.yml"
+      - ".github/workflows/data-pipeline.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: etl-data-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+
+jobs:
+  ingest-transform-deliver-gold:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Run ETL pipeline from config
+        run: python main.py --config etl_pipeline/examples/sample_config.yml --output-dir output
+      - name: Build gold layer
+        run: python scripts/build_medallion_models.py
+      - name: Upload data pipeline artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: data-pipeline-${{ github.run_id }}
+          path: |
+            output/staging/
+            output/gold/
+            output/*_metrics_*.json
+            output/*_quarantine.csv
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 1

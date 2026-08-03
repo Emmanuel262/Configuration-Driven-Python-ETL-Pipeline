@@ -1,0 +1,312 @@
+datasets:
+  - name: raw_orders
+    source_type: csv
+    source_config:
+      path: data/orders.csv
+    key: [order_id]
+    required: [order_id, customer_id, order_date]
+    transforms:
+      - type: dynamic_column_standardiser
+      - type: type_caster
+        params:
+          type_mapping: {order_id: str, customer_id: str, payment_id: str}
+      - type: date_parser
+        params:
+          date_configs: {order_date: "%Y-%m-%d", shipping_date: "%Y-%m-%d"}
+      - type: null_handler
+        params: {drop_subset: [order_id, customer_id, order_date]}
+      - type: duplicate_remover
+        params: {subset: [order_id], keep: first}
+      - type: string_cleaner
+        params: {columns: [order_status]}
+    validations:
+      - type: not_null
+        params: {columns: [order_id, customer_id, order_date]}
+      - type: allowed_values
+        params: {column: order_status, allowed_values: [shipped, returned, cancelled, delivered, processing]}
+    loaders: &multi_format_loader
+      - type: multi_format
+        params: {base_path: staging/orders}
+
+  - name: raw_customers
+    source_type: csv
+    source_config:
+      path: data/customers.csv
+    key: [customer_id]
+    required: [customer_id, registration_date]
+    transforms:
+      - type: dynamic_column_standardiser
+      - type: type_caster
+        params:
+          type_mapping: {customer_id: str, first_name: str, last_name: str, email: str, phone: str, gender: str}
+      - type: date_parser
+        params:
+          date_configs: {date_of_birth: "%Y-%m-%d", registration_date: "%Y-%m-%d"}
+      - type: null_handler
+        params: {drop_subset: [customer_id, registration_date]}
+      - type: duplicate_remover
+        params: {subset: [customer_id], keep: first}
+      - type: string_cleaner
+        params: {columns: [first_name, last_name, email, gender]}
+    validations:
+      - type: not_null
+        params: {columns: [customer_id, registration_date]}
+    loaders:
+      - type: multi_format
+        params: {base_path: staging/customers}
+
+  - name: raw_products
+    source_type: csv
+    source_config:
+      path: data/products.csv
+    key: [product_id]
+    required: [product_id, product_name, unit_price, cost_price]
+    transforms:
+      - type: dynamic_column_standardiser
+      - type: type_caster
+        params:
+          type_mapping: {product_id: str, product_name: str, category: str, brand: str, unit_price: float, cost_price: float}
+      - type: null_handler
+        params: {drop_subset: [product_id, product_name, unit_price, cost_price]}
+      - type: quarantine_rule
+        params: {column: unit_price, min_value: 0, reason: invalid unit price}
+      - type: quarantine_rule
+        params: {column: cost_price, min_value: 0, reason: invalid cost price}
+      - type: duplicate_remover
+        params: {subset: [product_id], keep: first}
+      - type: string_cleaner
+        params: {columns: [product_name, category, brand]}
+    validations:
+      - type: not_null
+        params: {columns: [product_id, product_name, unit_price, cost_price]}
+      - type: non_negative
+        params: {columns: [unit_price, cost_price]}
+    loaders:
+      - type: multi_format
+        params: {base_path: staging/products}
+
+  - name: payments
+    source_type: json
+    source_config:
+      path: data/payments.json
+      orient: records
+    key: [payment_id]
+    required: [payment_id, payment_date, payment_status]
+    transforms:
+      - type: dynamic_column_standardiser
+      - type: type_caster
+        params:
+          type_mapping: {payment_id: str, payment_method: str, payment_status: str}
+      - type: date_parser
+        params:
+          date_configs: {payment_date: "%Y-%m-%d"}
+      - type: null_handler
+        params: {drop_subset: [payment_id, payment_date, payment_status, payment_method]}
+      - type: duplicate_remover
+        params: {subset: [payment_id], keep: first}
+      - type: string_cleaner
+        params: {columns: [payment_method, payment_status]}
+      - type: quarantine_rule
+        params:
+          column: payment_method
+          allowed_values: [credit_card, bank_transfer, mobile_money, paypal]
+          reason: unsupported payment method
+    validations:
+      - type: not_null
+        params: {columns: [payment_id, payment_date, payment_status]}
+      - type: allowed_values
+        params: {column: payment_status, allowed_values: [paid, failed, refunded]}
+      - type: allowed_values
+        params: {column: payment_method, allowed_values: [credit_card, bank_transfer, mobile_money, paypal]}
+    loaders:
+      - type: multi_format
+        params: {base_path: staging/payments}
+
+  - name: locations
+    source_type: csv
+    source_config:
+      path: data/locations.csv
+    key: [location_id]
+    required: [location_id, country]
+    transforms:
+      - type: dynamic_column_standardiser
+      - type: type_caster
+        params:
+          type_mapping: {location_id: str, city: str, state: str, country: str, postal_code: str}
+      - type: null_handler
+        params: {drop_subset: [location_id, country]}
+      - type: duplicate_remover
+        params: {subset: [location_id], keep: first}
+      - type: string_cleaner
+        params: {columns: [city, state, country, postal_code]}
+    validations:
+      - type: not_null
+        params: {columns: [location_id, country]}
+    loaders:
+      - type: multi_format
+        params: {base_path: staging/locations}
+
+  - name: shipping
+    source_type: csv
+    source_config:
+      path: data/shipping.csv
+    key: [shipment_id]
+    required: [shipment_id, order_id]
+    transforms:
+      - type: dynamic_column_standardiser
+      - type: type_caster
+        params:
+          type_mapping: {shipment_id: str, order_id: str, location_id: str, carrier: str, shipping_cost: float}
+      - type: date_parser
+        params:
+          date_configs: {delivery_date: "%Y-%m-%d"}
+      - type: null_handler
+        params: {drop_subset: [shipment_id, order_id]}
+      - type: quarantine_rule
+        params: {column: shipping_cost, min_value: 0, reject_null: true, reason: invalid shipping cost}
+      - type: duplicate_remover
+        params: {subset: [shipment_id], keep: first}
+      - type: string_cleaner
+        params: {columns: [carrier]}
+    validations:
+      - type: not_null
+        params: {columns: [shipment_id, order_id]}
+      - type: non_negative
+        params: {columns: [shipping_cost]}
+      - type: allowed_values
+        params: {column: carrier, allowed_values: [ups, local_courier, dhl, fedex]}
+    loaders:
+      - type: multi_format
+        params: {base_path: staging/shipping}
+
+  - name: order_items
+    source_type: csv
+    source_config:
+      path: data/order_items.csv
+    key: [order_item_id]
+    required: [order_item_id, order_id, product_id]
+    transforms:
+      - type: dynamic_column_standardiser
+      - type: type_caster
+        params:
+          type_mapping: {order_item_id: str, order_id: str, product_id: str, quantity: int, selling_price: float}
+      - type: null_handler
+        params: {drop_subset: [order_item_id, order_id, product_id, quantity, selling_price]}
+      - type: quarantine_rule
+        params: {column: quantity, min_value: 0, reason: negative quantity}
+      - type: quarantine_rule
+        params: {column: selling_price, min_value: 0, reason: negative selling price}
+      - type: duplicate_remover
+        params: {subset: [order_item_id], keep: first}
+    validations:
+      - type: not_null
+        params: {columns: [order_item_id, order_id, product_id]}
+      - type: non_negative
+        params: {columns: [quantity, selling_price]}
+    loaders:
+      - type: multi_format
+        params: {base_path: staging/order_items}
+
+# ----------------------------------------------------------------------
+# Industrial transformation examples (copy into any dataset.transforms)
+# ----------------------------------------------------------------------
+#
+# transforms:
+#   # 1) Bucketing/Binning
+#   - type: bucketing_binning
+#     params:
+#       column: selling_price
+#       bins: [0, 100, 500, 1000, 1000000]
+#       labels: [budget, standard, premium, luxury]
+#       output_col: price_band
+#
+#   # 2) Normalization/Standardization
+#   - type: numeric_scaler
+#     params:
+#       columns: [quantity, selling_price]
+#       method: minmax         # minmax | zscore
+#       output_suffix: _scaled
+#
+#   # 3) Aggregation (already available via business aggregators)
+#   - type: regional_aggregator
+#     params:
+#       group_cols: [country]
+#       revenue_col: revenue
+#       quantity_col: quantity
+#
+#   # 4) Joins and merges
+#   - type: dataframe_join
+#     params:
+#       left_on: customer_id
+#       right_on: customer_id
+#       how: left
+#       right_records:
+#         - {customer_id: "1", customer_segment: gold}
+#         - {customer_id: "2", customer_segment: silver}
+#
+#   # 5) Pivoting
+#   - type: pivot
+#     params:
+#       index: [customer_id]
+#       columns: order_status
+#       values: quantity
+#       aggfunc: sum
+#       fill_value: 0
+#
+#   # 5) Unpivoting
+#   - type: unpivot
+#     params:
+#       id_vars: [customer_id]
+#       value_vars: [shipped, returned, cancelled]
+#       var_name: status
+#       value_name: status_count
+#
+#   # 6) Deduplication (already in active datasets)
+#   - type: duplicate_remover
+#     params: {subset: [order_item_id], keep: first}
+#
+#   # 7) Filtering (already in active datasets through query/date filters)
+#   - type: query_filter
+#     params: {query_string: "quantity > 0"}
+#
+#   # 8) Data type casting (already in active datasets)
+#   - type: type_caster
+#     params:
+#       type_mapping: {quantity: int, selling_price: float}
+#
+#   # 9) Window functions
+#   - type: window_functions
+#     params:
+#       partition_by: [customer_id]
+#       order_by: order_date
+#       rank_col: selling_price
+#       cumulative_sum_col: selling_price
+#       cumulative_sum_output_col: running_spend
+#       moving_average_col: selling_price
+#       moving_average_window: 3
+#       moving_average_output_col: moving_avg_spend
+#
+#   # 10) Conditional transformation
+#   - type: conditional_transformation
+#     params:
+#       output_col: customer_value_tier
+#       default_value: low
+#       rules:
+#         - {condition: "selling_price >= 500", value: high}
+#         - {condition: "selling_price >= 200 and selling_price < 500", value: medium}
+#
+#   # 11) Data masking / obfuscation
+#   - type: data_masking
+#     params:
+#       columns: [email, phone]
+#       mode: partial           # partial | full | hash
+#       visible_prefix: 2
+#       visible_suffix: 2
+#
+#   # 12) Schema evolution
+#   - type: schema_evolution
+#     params:
+#       rename_map: {postalcode: postal_code}
+#       add_columns: {source_system: ecommerce}
+#       drop_columns: [legacy_field]
+#       select_columns: [customer_id, country, postal_code, source_system]

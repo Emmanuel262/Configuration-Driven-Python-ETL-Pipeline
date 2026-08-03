@@ -1,16 +1,33 @@
+# OS/editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Python cache/bytecode
 __pycache__/
 *.py[cod]
+*.pyo
+*.pyd
+
+# Local tool caches
 .pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+
+# Build/package artifacts
+build/
+dist/
+*.egg-info/
+
+# Virtual environments
 .venv/
 venv/
-.env
-.ipynb_checkpoints/
+env/
 
-# Generated data-lake layers and operational reports
-data/clean/
-data/quarantine/
-data/reports/
-
-# Large source files remain local. Keep small fixtures under tests/fixtures.
-data/*.csv
-data/*.json
+# Local/generated project outputs
+output/
+tmp/
+.agents
